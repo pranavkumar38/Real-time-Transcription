@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PolyGlot STT — Real-Time Multilingual Speech-to-Text</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">🎙️</div>
+      <div>
+        <h1>PolyGlot STT</h1>
+        <p class="subtitle">Real-Time Multilingual Speech-to-Text &amp; Transcription Dashboard</p>
+      </div>
+    </div>
+    <div class="status-group">
+      <span id="modelStatusPill" class="pill pill-warn">Initializing STT Engine...</span>
+      <span id="wsStatusPill" class="pill pill-muted">Mic Idle</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Column: Real-Time Speech Studio -->
+    <section class="panel studio-panel">
+      <div class="panel-header">
+        <h2>Live Speech Studio</h2>
+        <span id="speechActivityBadge" class="activity-badge">Ready</span>
+      </div>
+
+      <div class="controls-grid">
+        <div class="field">
+          <label for="engineSelect">STT Engine</label>
+          <select id="engineSelect">
+            <option value="whisper" selected>Faster-Whisper (Self-Deployed Open Source)</option>
+            <option value="gemini">Gemini Live API (API Key)</option>
+          </select>
+        </div>
+
+        <div class="field" id="whisperModelField">
+          <label for="modelSizeSelect">Whisper Model</label>
+          <select id="modelSizeSelect">
+            <option value="tiny">tiny (Fastest, ~75 MB)</option>
+            <option value="base" selected>base (Balanced, ~145 MB)</option>
+            <option value="small">small (Best Multilingual, ~465 MB)</option>
+          </select>
+        </div>
+
+        <div class="field hidden" id="geminiModelField">
+          <label for="geminiModelSelect">Gemini Live Model</label>
+          <select id="geminiModelSelect">
+            <option value="models/gemini-3.5-transcribe-live" selected>gemini-3.5-transcribe-live (Real-Time STT)</option>
+            <option value="models/gemini-3.8-live">gemini-3.8-live (Multimodal Live)</option>
+            <option value="models/gemini-3.1-flash-live-preview">gemini-3.1-flash-live-preview</option>
+            <option value="models/gemini-2.5-flash-native-audio-latest">gemini-2.5-flash-native-audio-latest</option>
+            <option value="models/gemini-4-live">gemini-4-live</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="languageSelect">Language Mode</label>
+          <select id="languageSelect">
+            <option value="hinglish" selected>Hinglish (Hindi + English Mix)</option>
+            <option value="auto">Auto-Detect (99+ Languages)</option>
+            <option value="hi">Hindi (हिन्दी)</option>
+            <option value="en">English</option>
+            <option value="es">Spanish</option>
+            <option value="fr">French</option>
+            <option value="de">German</option>
+            <option value="ja">Japanese</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="taskSelect">Task</label>
+          <select id="taskSelect">
+            <option value="transcribe" selected>Transcribe (Keep Spoken Languages)</option>
+            <option value="translate">Translate to English</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="geminiKeyRow" class="field hidden">
+        <label for="geminiApiKeyInput">Gemini API Key (optional if set in .env)</label>
+        <input id="geminiApiKeyInput" type="password" placeholder="AIza..." autocomplete="off" />
+      </div>
+
+      <div class="studio-options">
+        <label class="checkbox-label">
+          <input id="autoSaveToggle" type="checkbox" checked />
+          <span>Auto-save finalized sentences to database</span>
+        </label>
+      </div>
+
+      <!-- Waveform + Mic Controls -->
+      <div class="recorder-box">
+        <canvas id="waveformCanvas" width="600" height="84"></canvas>
+        <div class="recorder-actions">
+          <button id="recordBtn" class="btn btn-primary btn-lg" type="button">
+            <span class="rec-dot"></span>
+            <span id="recordBtnLabel">Start Live Transcription</span>
+          </button>
+          <button id="flushBtn" class="btn btn-secondary" type="button" disabled title="Finalize current sentence immediately">
+            Finalize Sentence
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Transcript Stream -->
+      <div class="live-transcript-card">
+        <div class="live-header">
+          <span>Live Transcript Output</span>
+          <div class="live-meta">
+            <span id="detectedLangBadge" class="tag hidden"></span>
+            <span id="liveDurationBadge" class="tag">0.0s</span>
+          </div>
+        </div>
+        <div id="liveTranscriptDisplay" class="live-body" aria-live="polite">
+          <p class="placeholder">Press "Start Live Transcription" and speak in Hindi, English, or mixed Hinglish...</p>
+        </div>
+        <div class="live-footer">
+          <button id="saveSessionBtn" class="btn btn-sm btn-accent" type="button" disabled>Save Full Session</button>
+          <button id="speakLiveBtn" class="btn btn-sm btn-secondary" type="button" disabled>🔊 Speak (TTS)</button>
+          <button id="copyLiveBtn" class="btn btn-sm btn-secondary" type="button" disabled>Copy</button>
+          <button id="clearLiveBtn" class="btn btn-sm btn-ghost" type="button">Clear</button>
+        </div>
+      </div>
+
+      <!-- Audio File Upload -->
+      <div class="upload-box">
+        <div class="upload-info">
+          <strong>Or transcribe an audio file</strong>
+          <span>Supports WAV, MP3, WebM, OGG, M4A (multilingual Whisper inference)</span>
+        </div>
+        <label class="btn btn-secondary btn-sm file-btn">
+          <input id="audioFileInput" type="file" accept="audio/*,.wav,.mp3,.webm,.ogg,.m4a" hidden />
+          Upload &amp; Transcribe
+        </label>
+      </div>
+    </section>
+
+    <!-- Right Column: Transcription History CRUD Dashboard -->
+    <section class="panel dashboard-panel">
+      <div class="panel-header">
+        <h2>Transcription History</h2>
+        <div class="header-actions">
+          <button id="newManualBtn" class="btn btn-accent btn-sm" type="button">+ New Entry</button>
+          <div class="export-group">
+            <button class="btn btn-secondary btn-sm export-btn" data-format="json" type="button">JSON</button>
+            <button class="btn btn-secondary btn-sm export-btn" data-format="csv" type="button">CSV</button>
+            <button class="btn btn-secondary btn-sm export-btn" data-format="txt" type="button">TXT</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary Metrics -->
+      <div class="stats-row">
+        <div class="stat-card">
+          <span class="stat-label">Total Records</span>
+          <strong id="statTotal" class="stat-value">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Total Duration</span>
+          <strong id="statDuration" class="stat-value">0.0s</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Languages</span>
+          <strong id="statLanguages" class="stat-value">—</strong>
+        </div>
+      </div>
+
+      <!-- Search & Filter Toolbar -->
+      <div class="toolbar">
+        <input id="searchInput" type="search" placeholder="Search transcripts, titles, or notes..." />
+        <select id="filterLanguage">
+          <option value="all">All Languages</option>
+        </select>
+        <label class="checkbox-label compact">
+          <input id="pinnedOnlyToggle" type="checkbox" />
+          <span>Pinned</span>
+        </label>
+        <button id="bulkDeleteBtn" class="btn btn-danger btn-sm hidden" type="button">Delete Selected (<span id="selectedCount">0</span>)</button>
+      </div>
+
+      <!-- History List -->
+      <div id="historyList" class="history-list">
+        <div class="empty-state">Loading transcription history...</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Create / Edit Modal -->
+  <div id="crudModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modalTitle">Edit Transcription</h3>
+        <button id="closeModalBtn" class="btn-icon" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="crudForm" class="modal-body">
+        <input id="editId" type="hidden" />
+        <div class="field">
+          <label for="editTitle">Title</label>
+          <input id="editTitle" type="text" required maxlength="200" placeholder="Short title..." />
+        </div>
+        <div class="field">
+          <label for="editLanguage">Language Tag</label>
+          <input id="editLanguage" type="text" maxlength="32" value="hinglish" placeholder="e.g. hi, en, hinglish" />
+        </div>
+        <div class="field">
+          <label for="editText">Transcript Text</label>
+          <textarea id="editText" rows="5" required placeholder="Spoken or written text..."></textarea>
+        </div>
+        <div class="field">
+          <label for="editNotes">Notes (optional)</label>
+          <textarea id="editNotes" rows="2" placeholder="Context, speaker name, or corrections..."></textarea>
+        </div>
+        <label class="checkbox-label">
+          <input id="editPinned" type="checkbox" />
+          <span>Pin to top of dashboard</span>
+        </label>
+        <div class="modal-footer">
+          <button id="cancelModalBtn" class="btn btn-ghost" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Hidden audio element for backend TTS playback -->
+  <audio id="ttsAudioPlayer" hidden></audio>
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
